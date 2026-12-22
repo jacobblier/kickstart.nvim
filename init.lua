@@ -879,6 +879,9 @@ require('lazy').setup({
       local ensure_installed = vim.tbl_keys(servers or {})
       vim.list_extend(ensure_installed, {
         'stylua', -- Used to format Lua code
+        -- Used to format Python code. Other versions format some code differently, so
+        -- keep this in sync with the `ruff-pre-commit` version used at work.
+        { 'ruff', version = '0.15.7' },
       })
       require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
@@ -936,7 +939,8 @@ require('lazy').setup({
       end,
       formatters_by_ft = {
         lua = { 'stylua' },
-        python = { 'black', 'ruff' },
+        -- Both read the project's own ruff config (`pyproject.toml`, `ruff.toml`).
+        python = { 'ruff_fix', 'ruff_format' },
         css = { 'prettier' },
       },
       -- formatters = {
