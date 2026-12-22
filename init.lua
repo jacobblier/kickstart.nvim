@@ -1097,6 +1097,7 @@ require('lazy').setup({
   },
   { -- Highlight, edit, and navigate code
     'nvim-treesitter/nvim-treesitter',
+    branch = 'main', -- Older clones still default to `master`, the incompatible legacy version
     lazy = false, -- The plugin does not support lazy-loading
     build = ':TSUpdate',
     -- [[ Configure Treesitter ]] See `:help nvim-treesitter`
