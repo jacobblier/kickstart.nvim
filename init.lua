@@ -173,6 +173,7 @@ rtp:prepend(lazypath)
 --
 -- NOTE: Here is where you install your plugins.
 -- TODO: jacob Add my plugins
+local utils = require 'config.utils'
 require('lazy').setup({
   -- NOTE: Plugins can be added with a link (or for a github repo: 'owner/repo' link).
   'NMAC427/guess-indent.nvim', -- Detect tabstop and shiftwidth automatically
@@ -257,6 +258,9 @@ require('lazy').setup({
   { 'github/copilot.vim' },
   {
     'CopilotC-Nvim/CopilotChat.nvim',
+    cond = function()
+      return not utils.ollama_is_running()
+    end,
     dependencies = {
       { 'github/copilot.vim' },
       { 'nvim-lua/plenary.nvim', branch = 'master' }, -- for curl, log and async functions
@@ -350,6 +354,7 @@ require('lazy').setup({
         { '<leader>w', group = '[W]orkspace' },
         { '<leader>t', group = '[T]oggle' },
         { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } },
+        { '<leader>a', group = '[A]I' },
       },
     },
   },
@@ -1088,39 +1093,58 @@ require('lazy').setup({
   },
   { -- Highlight, edit, and navigate code
     'nvim-treesitter/nvim-treesitter',
+    lazy = false, -- The plugin does not support lazy-loading
     build = ':TSUpdate',
-    -- TODO: Only use `nvim-treesitter.config` once MacOS's version of nvim-treesitter is updated and uses the newest config name convention. See with `ls ~/.local/share/nvim/lazy/nvim-treesitter/lua/nvim-treesitter/`.
-    config = function(_, opts)
-      local ok, ts = pcall(require, 'nvim-treesitter.config')
-      if not ok then
-        ts = require 'nvim-treesitter.configs'
-      end
-      ts.setup(opts)
-    end,
     -- [[ Configure Treesitter ]] See `:help nvim-treesitter`
-    opts = {
+    config = function()
       -- TODO: jacob Update this list with the languages I really want.
-      ensure_installed = { 'bash', 'c', 'diff', 'html', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'query', 'vim', 'vimdoc' },
-      -- Autoinstall languages that are not installed
-      auto_install = true,
-      highlight = {
-        enable = true,
-        -- Some languages depend on vim's regex highlighting system (such as Ruby) for indent rules.
-        --  If you are experiencing weird indenting issues, add the language to
-        --  the list of additional_vim_regex_highlighting and disabled languages for indent.
-        -- additional_vim_regex_highlighting = { 'ruby' },
-      },
-      -- indent = { enable = true, disable = { 'ruby' } },
-    },
+      local parsers = { 'bash', 'c', 'diff', 'html', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'python', 'query', 'vim', 'vimdoc' }
+
+      -- TODO: Remove this block once MacOS's version of nvim-treesitter is updated (the old `master` branch has `nvim-treesitter.configs`).
+      local is_legacy, legacy = pcall(require, 'nvim-treesitter.configs')
+      if is_legacy then
+        legacy.setup { ensure_installed = parsers, auto_install = true, highlight = { enable = true } }
+        return
+      end
+
+      -- The rewritten plugin only installs parsers (it needs the `tree-sitter` CLI and a C compiler).
+      -- Highlighting is started by Neovim itself, for each buffer.
+      local ts = require 'nvim-treesitter'
+      ts.install(parsers)
+
+      local available = ts.get_available()
+      local function start(buf, lang)
+        if vim.api.nvim_buf_is_valid(buf) and vim.treesitter.language.add(lang) then
+          pcall(vim.treesitter.start, buf, lang)
+        end
+      end
+
+      vim.api.nvim_create_autocmd('FileType', {
+        group = vim.api.nvim_create_augroup('treesitter-start', { clear = true }),
+        callback = function(args)
+          local lang = vim.treesitter.language.get_lang(args.match)
+          if not lang then
+            return
+          end
+          if vim.treesitter.language.add(lang) then
+            start(args.buf, lang)
+          elseif vim.tbl_contains(available, lang) then
+            -- Autoinstall languages that are not installed
+            ts.install(lang):await(vim.schedule_wrap(function()
+              start(args.buf, lang)
+            end))
+          end
+        end,
+      })
+    end,
     -- TODO: jacob Read this doc:
     -- There are additional nvim-treesitter modules that you can use to interact
     -- with nvim-treesitter. You should go explore a few and see what interests you:
-    --    - Incremental selection: Included, see `:help nvim-treesitter-incremental-selection-mod`
     --    - Show your current context: https://github.com/nvim-treesitter/nvim-treesitter-context
     --    - Treesitter + textobjects: https://github.com/nvim-treesitter/nvim-treesitter-textobjects
   },
   {
-    'epwalsh/obsidian.nvim',
+    'obsidian-nvim/obsidian.nvim', -- Community fork of the unmaintained `epwalsh/obsidian.nvim`
     version = '*',
     lazy = true,
     ft = 'markdown',
@@ -1128,6 +1152,7 @@ require('lazy').setup({
       'nvim-lua/plenary.nvim',
     },
     opts = {
+      legacy_commands = false, -- Use `:Obsidian search` instead of `:ObsidianSearch`, etc.
 
       workspaces = {
         {
@@ -1143,16 +1168,6 @@ require('lazy').setup({
           path = '~/Nextcloud/Documents/Travail/PBSC/Notes/obsidian_notes',
         },
       },
-
-      -- If Linux, use xdg-open to open links, if MacOS, use open
-      -- TODO: jacob Check if this works
-      open_fn = function(name)
-        local success = os.execute('xdg-open ' .. name)
-        if success then
-          return
-        end
-        os.execute('open ' .. name)
-      end,
     },
   },
 
@@ -1177,8 +1192,7 @@ require('lazy').setup({
   --    This is the easiest way to modularize your config.
   --
   --  Uncomment the following line and add your plugins to `lua/custom/plugins/*.lua` to get going.
-  --  TODO: jacob Add the following line when I'm ready.
-  -- { import = 'custom.plugins' },
+  { import = 'custom.plugins' },
   --
   -- For additional information with loading, sourcing and examples see `:help lazy.nvim-🔌-plugin-spec`
   -- Or use telescope!
